@@ -1,7 +1,7 @@
-# V1.0.3: persisted music provider chooser, installed Andro Levo link; 16 cockpit themes retained.
+# V1.0.4: correct media browser manifest gate; V1.0.3 music and Andro Levo source unchanged.
 # Local silent AAC/H.264 media fixtures test installed playback; live remote streams depend on their provider.
 # Strict real orientation, compositor and motion-loss gates preserved.
-# LEVO AUTO X V1.0.3 — Fermata-X fork build.
+# LEVO AUTO X V1.0.4 — Fermata-X fork build.
 # Install as .github/workflows/main.yml on the fork master/main branch.
 # Source pin e7e95d1 (Fermata v2.0.3); overlay pin 0f9c801 in leventacar0359-commits/LEVO-AUTO.
 # Private overlay: optional LEVO_OVERLAY_TOKEN read-only Contents secret.
@@ -11,7 +11,7 @@
 # Platform restrictions: special native cockpit on standalone Android only; Android Auto audio surface.
 # Real maps use OSM with explicit settings; traffic, 3D satellite, OBD and AAOS not implemented here.
 # Preserve prior module test coverage; no claim of successful CI/device testing beforehand.
-name: LEVO AUTO X V1.0.3 AYAZ OCEAN ULTRA — Fermata-X
+name: LEVO AUTO X V1.0.4 AYAZ OCEAN ULTRA — Fermata-X
 'on':
   workflow_dispatch:
     inputs:
@@ -1222,7 +1222,7 @@ jobs:
           test "${#universal[@]}" -eq 1; apk="${universal[0]}"
         fi
         test -s "$apk"
-        cp "$apk" "artifact/LEVO-AUTO-X-V1.0.3-AYAZ-ULTRA-$VARIANT-universal.apk"
+        cp "$apk" "artifact/LEVO-AUTO-X-V1.0.4-AYAZ-ULTRA-$VARIANT-universal.apk"
     - name: APK imza, kimlik ve kaldırılan modül kontrolü
       shell: bash
       run: |
@@ -1250,7 +1250,52 @@ jobs:
         grep -F 'me.aap.fermata.levo.music.MusicAccessService' diagnostics/apk-manifest.log
         if [[ "$VARIANT" == auto ]]; then
           grep -F 'me.aap.fermata.levo.music.OceanCarMediaService' diagnostics/apk-manifest.log
-          test "$(grep -c 'android:name.*="android.media.browse.MediaBrowserService"' diagnostics/apk-manifest.log)" -eq 1
+          python3 - diagnostics/apk-manifest.log <<'PYMEDIA' | tee diagnostics/media-browser-gate.log
+        import pathlib, re, sys
+
+        EXPECTED = 'me.aap.fermata.levo.music.OceanCarMediaService'
+        ACTION = 'android.media.browse.MediaBrowserService'
+
+        def media_services(xmltree):
+            stack = []
+            result = []
+            for line in xmltree.splitlines():
+                elem = re.match(r'^(\s*)E: ([^\s]+)', line)
+                if elem:
+                    level, tag = len(elem.group(1)), elem.group(2)
+                    while stack and stack[-1][0] >= level:
+                        stack.pop()
+                    stack.append((level, tag, {}))
+                    continue
+                attr = re.match(r'^\s*A: android:(name|exported)(?:\([^)]*\))?=(.*)$', line)
+                if not attr or not stack:
+                    continue
+                key, value = attr.groups()
+                attrs = stack[-1][2]
+                if key == 'name':
+                    match = re.match(r'"([^"]+)"', value)
+                    if not match:
+                        continue
+                    attrs[key] = match.group(1)
+                    if (attrs[key] == ACTION and
+                            [x[1] for x in stack] == ['manifest','application','service','intent-filter','action']):
+                        service = stack[-3][2]
+                        result.append((service.get('name'), service.get('exported')))
+                elif key == 'exported':
+                    attrs[key] = value.strip()
+            return result
+
+        def check(xmltree):
+            services = media_services(xmltree)
+            assert len(services) == 1, f'Expected exactly one registered media browser; got {services!r}'
+            name, exported = services[0]
+            assert name == EXPECTED, f'Unexpected registered media browser: {name!r}'
+            assert exported in ('(type 0x12)0xffffffff', '(type 0x12)0x1', 'true', '"true"'), f'Media browser is not exported: {exported!r}'
+            print('PASS: single exported OceanCarMediaService; package visibility queries are not service registrations')
+
+        if __name__ == '__main__':
+            check(pathlib.Path(sys.argv[1]).read_text())
+        PYMEDIA
           printf '%s\n' 'DHU and physical Captur/Vivo tests NOT RUN by this workflow.' > diagnostics/car-device-test-status.txt
         fi
 
@@ -1269,7 +1314,7 @@ jobs:
     - name: Signed APK - runtime verification pending
       uses: actions/upload-artifact@v4
       with:
-        name: LEVO-AUTO-X-V1.0.3-APK-UNVERIFIED
+        name: LEVO-AUTO-X-V1.0.4-APK-UNVERIFIED
         path: |
           artifact/*.apk
           artifact/SHA256SUMS.txt
@@ -1348,7 +1393,7 @@ jobs:
     - name: Emülatör testi geçmiş aday — ayrı dağıtım
       uses: actions/upload-artifact@v4
       with:
-        name: LEVO-AUTO-X-V1.0.3-EMULATOR-TESTED-CANDIDATE
+        name: LEVO-AUTO-X-V1.0.4-EMULATOR-TESTED-CANDIDATE
         path: |
           artifact/*.apk
           artifact/SHA256SUMS.txt
@@ -1366,14 +1411,14 @@ jobs:
         cp upstream/LICENSE artifact/FERMATA-LICENSE.txt
         cp overlay/README.txt artifact/README.txt
         # Complete corresponding source, including submodule working trees, excluding local credentials/build outputs.
-        tar --exclude='.git' --exclude='.gradle' --exclude='*/build' --exclude='*/__pycache__' --exclude='*.pyc' --exclude='local.properties' --exclude='*.jks' -czf artifact/LEVO-AUTO-X-V1.0.3-AYAZ-ULTRA-Corresponding-Source.tar.gz upstream overlay
+        tar --exclude='.git' --exclude='.gradle' --exclude='*/build' --exclude='*/__pycache__' --exclude='*.pyc' --exclude='local.properties' --exclude='*.jks' -czf artifact/LEVO-AUTO-X-V1.0.4-AYAZ-ULTRA-Corresponding-Source.tar.gz upstream overlay
         cp diagnostics/signing-mode.txt artifact/signing-mode.txt
         cp diagnostics/apk-signature.log diagnostics/apk-badging.log artifact/
         cp diagnostics/final-build-sources.sha256 artifact/
     - name: Derlenen adayın kaynak paketi
       uses: actions/upload-artifact@v4
       with:
-        name: LEVO-AUTO-X-V1.0.3-CORRESPONDING-SOURCE
+        name: LEVO-AUTO-X-V1.0.4-CORRESPONDING-SOURCE
         path: |
           artifact/*Source.tar.gz
           artifact/FERMATA-LICENSE.txt
@@ -1384,7 +1429,7 @@ jobs:
       if: ${{ inputs.approved_visual_run_id != '' && inputs.approved_visual_manifest_sha256 != '' }}
       uses: actions/download-artifact@v4
       with:
-        name: LEVO-AUTO-X-V1.0.3-AYAZ-ULTRA-DIAGNOSTICS
+        name: LEVO-AUTO-X-V1.0.4-AYAZ-ULTRA-DIAGNOSTICS
         run-id: ${{ inputs.approved_visual_run_id }}
         github-token: ${{ github.token }}
         path: approved-download
@@ -1433,7 +1478,7 @@ jobs:
     - name: APK + lisans + kaynak (zorunlu Android testi geçerse)
       uses: actions/upload-artifact@v4
       with:
-        name: LEVO-AUTO-X-V1.0.3-AYAZ-ULTRA-RELEASE-VERIFIED
+        name: LEVO-AUTO-X-V1.0.4-AYAZ-ULTRA-RELEASE-VERIFIED
         path: artifact/
         if-no-files-found: error
         retention-days: 14
@@ -1444,7 +1489,7 @@ jobs:
       run: |
         set -euo pipefail
         {
-          echo '## LEVO AUTO X V1.0.3 — AYAZ ULTRA'
+          echo '## LEVO AUTO X V1.0.4 — AYAZ ULTRA'
           echo '- APK: `UNVERIFIED` yalnızca derleme ve imza kontrolünü gösterir.'
           echo '- `EMULATOR-TESTED-CANDIDATE`: lint ve gerçek emülatör testleri geçti; fiziksel araç uyumu doğrulanmadı.'
           echo '- `RELEASE-VERIFIED`: ayrıca önceki X1 çalışma görsel onayı ve kalıcı imza gereklidir.'
@@ -1458,7 +1503,7 @@ jobs:
       if: always()
       uses: actions/upload-artifact@v4
       with:
-        name: LEVO-AUTO-X-V1.0.3-AYAZ-ULTRA-DIAGNOSTICS
+        name: LEVO-AUTO-X-V1.0.4-AYAZ-ULTRA-DIAGNOSTICS
         path: |
           diagnostics/
           upstream/fermata/build/reports/lint-results*
